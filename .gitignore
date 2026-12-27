@@ -1,0 +1,11 @@
+# Build output
+/target/
+
+# Collected trades and cached S3 downloads
+/data/
+/raw/
+*.h5
+*.h5.tmp
+
+# Logs
+*.log

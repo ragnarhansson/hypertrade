@@ -1,0 +1,19 @@
+# Coins to collect, named as in the Hyperliquid API. To add more, extend the
+# list, e.g. ["INIT", "BTC", "ETH"], then re-run `backfill` and restart the daemon.
+coins = ["INIT"]
+
+# Days of history to keep complete.
+days = 60
+
+# One <COIN>.h5 per coin. Relative paths are relative to this file.
+data_dir = "data"
+
+# Hourly S3 files downloaded in parallel (each is held in memory).
+concurrency = 4
+
+# Seconds between HDF5 appends in the daemon.
+flush_secs = 10
+
+# Every hourly S3 file contains ALL coins. Set this to keep the compressed
+# originals, so that adding a coin later does not mean paying to download them again.
+cache_dir = "raw"

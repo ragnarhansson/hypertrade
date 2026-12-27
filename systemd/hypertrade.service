@@ -1,0 +1,15 @@
+# User service: see README.md for installation.
+[Unit]
+Description=Hyperliquid trade collector (HDF5)
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=/opt/btcnode/rgr/hypertrade
+ExecStart=/opt/btcnode/rgr/hypertrade/target/release/hypertrade daemon
+Restart=always
+RestartSec=10
+# SIGTERM triggers a final flush; allow time for it.
+TimeoutStopSec=120
+
+[Install]
+WantedBy=default.target
