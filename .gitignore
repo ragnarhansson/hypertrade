@@ -9,3 +9,7 @@
 
 # Logs
 *.log
+
+# Text files
+*.txt
+

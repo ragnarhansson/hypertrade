@@ -21,6 +21,13 @@ logs every write.
 coin. The AWS account in use is charged for the full files, however few coins
 are kept.
 
+### Checking the data
+
+`hypertrade gui` serves a simple candlestick page on http://localhost:8088
+(`--port` to change). It is reachable from the same machine only. From another
+computer, open an SSH tunnel first: `ssh -L 8088:localhost:8088 <this machine>`.
+Hours not marked as covered are shaded.
+
 ### As a service
 
 Run `backfill` first, then:

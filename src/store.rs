@@ -8,7 +8,7 @@
 
 use crate::trade::Trade;
 use anyhow::{Context, Result};
-use hdf5::{Dataset, File, plist::file_create::FileSpaceStrategy, types::VarLenUnicode};
+use hdf5::{Dataset, File, H5Type, plist::file_create::FileSpaceStrategy, types::VarLenUnicode};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -28,6 +28,16 @@ pub struct Summary {
     pub first: Option<Trade>,
     pub last: Option<Trade>,
     pub covered: HashSet<i64>,
+}
+
+/// The part of a trade needed for charts. HDF5 matches fields by name, so
+/// this reads them straight from the `trades` rows.
+#[derive(H5Type, Clone, Debug, PartialEq)]
+#[repr(C)]
+pub struct Tick {
+    pub time_ms: i64,
+    pub px: f64,
+    pub sz: f64,
 }
 
 impl Store {
@@ -114,6 +124,15 @@ impl Store {
         }
         file.flush()?;
         Ok(added)
+    }
+
+    /// Trades with `from <= time_ms < to`, in order.
+    pub fn ticks(&self, coin: &str, from: i64, to: i64) -> Result<Vec<Tick>> {
+        let _guard = self.lock.lock().unwrap();
+        let file = open_retrying(&self.path(coin), |p| File::open(p))?;
+        let ds = file.dataset("trades")?;
+        let (start, end) = (lower_bound(&ds, from)?, lower_bound(&ds, to)?);
+        Ok(ds.read_slice_1d(start..end.max(start))?.to_vec())
     }
 
     /// Contents overview; empty if the coin has no file yet.
@@ -204,6 +223,11 @@ mod tests {
         assert_eq!(
             rows(&s),
             [trade(5, 5), trade(10, 9), trade(10, 2), trade(20, 7), trade(30, 1), trade(40, 1)]
+        );
+        let ticks = s.ticks("INIT", 10, 30).unwrap();
+        assert_eq!(
+            ticks.iter().map(|t| (t.time_ms, t.px, t.sz)).collect::<Vec<_>>(),
+            [(10, 0.25, 9.0), (10, 0.25, 2.0), (20, 0.25, 7.0)]
         );
         let sum = s.summary("INIT").unwrap();
         assert_eq!(sum.rows, 6);

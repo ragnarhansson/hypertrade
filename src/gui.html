@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>hypertrade data check</title>
+<style>
+:root { color-scheme: light dark; --page:#f9f9f9; --surface:#fff; --ink:#191919; --ink2:#666; --grid:#e7e7e7;
+  --axis:#c2c2c2; --up:#257de0; --down:#ec4647; --gap:rgba(251,179,21,.25) }
+@media (prefers-color-scheme: dark) { :root { --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c;
+  --grid:#303030; --axis:#474747; --up:#338ced; --down:#eb6263; --gap:rgba(251,179,21,.22) } }
+body { margin:0; padding:16px; background:var(--page); color:var(--ink); font:14px system-ui,sans-serif }
+.row { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin-bottom:10px }
+.row, #status { color:var(--ink2) }
+#chart { position:relative; background:var(--surface); border:1px solid var(--grid); border-radius:6px }
+#chart.busy { opacity:.5 }
+svg { display:block; width:100% }
+svg text { fill:var(--ink2); font-size:11px; font-variant-numeric:tabular-nums }
+#tip { position:absolute; top:26px; pointer-events:none; background:var(--surface); border:1px solid var(--axis);
+  border-radius:4px; padding:6px 8px; white-space:pre; font-size:12px; font-variant-numeric:tabular-nums }
+.key { display:inline-block; width:10px; height:10px; margin-right:4px }
+#error { color:var(--ink); font-weight:600 }
+.scroll { max-height:320px; overflow:auto }
+table { border-collapse:collapse; font-variant-numeric:tabular-nums }
+td, th { padding:2px 12px; text-align:right }
+</style>
+<div class="row">
+  <label>Coin <select id="coin"></select></label>
+  <label>Candle <select id="minutes"><option value="1">1m<option value="5">5m<option value="15">15m
+    <option value="60" selected>1h<option value="240">4h<option value="1440">1d</select></label>
+  <button id="older">← Older</button><button id="newer">Newer →</button><button id="latest">Latest</button>
+</div>
+<div class="row">
+  <span><i class="key" style="background:var(--up)"></i>Up</span>
+  <span><i class="key" style="background:var(--down)"></i>Down</span>
+  <span><i class="key" style="background:var(--gap)"></i>Incomplete hour in file</span>
+  <span>Times are UTC</span>
+</div>
+<div id="chart"><svg id="svg" role="img" aria-label="Price candlesticks and volume"></svg><div id="tip" hidden></div></div>
+<p id="error" role="alert"></p>
+<p id="status"></p>
+<details><summary>Table</summary><div class="scroll"><table id="table"></table></div></details>
+<script>
+const $ = id => document.getElementById(id), COUNT = 200;
+let data = null, end = null, request = 0;
+const step = () => $('minutes').value * 60000;
+const time = t => new Date(t).toISOString().slice(0, 16).replace('T', ' ');
+const num = v => v.toLocaleString('en-US', { maximumFractionDigits: 0 });
+
+async function load() {
+  const id = ++request;
+  $('chart').classList.add('busy');
+  try {
+    const q = new URLSearchParams({ coin: $('coin').value, minutes: $('minutes').value, count: COUNT });
+    if (end !== null) q.set('end', end);
+    const r = await fetch('/api/candles?' + q);
+    if (!r.ok) throw new Error(await r.text());
+    const d = await r.json();
+    if (id !== request) return;
+    data = { ...d, step: step() };
+    $('error').textContent = '';
+    draw();
+  } catch (e) {
+    if (id === request) $('error').textContent = 'Could not read data: ' + e.message;
+  } finally {
+    if (id === request) $('chart').classList.remove('busy');
+  }
+}
+
+function draw() {
+  const d = data, svg = $('svg'), W = svg.clientWidth, H = 520;
+  const L = 8, R = W - 70, P0 = 24, P1 = 370, V0 = 410, V1 = 492; // price and volume panels
+  svg.replaceChildren(); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  $('tip').hidden = true;
+  const add = (tag, attrs, text) => {
+    const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (text !== undefined) e.textContent = text;
+    return svg.appendChild(e);
+  };
+  let lo = Infinity, hi = -Infinity, vmax = 0;
+  for (const c of d.candles) { lo = Math.min(lo, c.l); hi = Math.max(hi, c.h); vmax = Math.max(vmax, c.v); }
+  if (!d.candles.length) { lo = 0; hi = 1; }
+  const pad = (hi - lo) * .04 || hi * .01; lo -= pad; hi += pad;
+  const slots = (d.to - d.from) / d.step, w = (R - L) / slots;
+  const x = t => L + (t - d.from) / (d.to - d.from) * (R - L);
+  const y = p => P1 - (p - lo) / (hi - lo) * (P1 - P0);
+
+  for (const h of d.incomplete_hours) {
+    const a = Math.max(L, x(h)), b = Math.min(R, x(h + 3600000));
+    if (b > a) add('rect', { x: a, y: P0, width: Math.max(b - a, 2), height: V1 - P0, fill: 'var(--gap)' });
+  }
+  const mag = 10 ** Math.floor(Math.log10((hi - lo) / 5));
+  const unit = [1, 2, 5, 10].map(m => m * mag).find(u => (hi - lo) / u <= 7);
+  const digits = Math.max(0, -Math.floor(Math.log10(unit) + 1e-9));
+  for (let i = Math.ceil(lo / unit); i * unit <= hi; i++) {
+    add('line', { x1: L, x2: R, y1: y(i * unit), y2: y(i * unit), stroke: 'var(--grid)' });
+    add('text', { x: R + 6, y: y(i * unit) + 4 }, (i * unit).toFixed(digits));
+  }
+  add('text', { x: L + 4, y: 15 }, 'Price');
+  add('text', { x: L + 4, y: V0 - 8 }, 'Volume (coins)');
+  if (vmax) add('text', { x: R + 6, y: V0 + 4 }, num(vmax));
+  add('line', { x1: L, x2: R, y1: V1, y2: V1, stroke: 'var(--axis)' });
+  const every = Math.ceil(slots / Math.max(2, Math.floor((R - L) / 130)));
+  for (let i = 0; i < slots; i += every) {
+    const px = L + (i + .5) * w;
+    if (px + 90 < W) add('text', { x: Math.max(L, px - 4), y: V1 + 17 }, time(d.from + i * d.step));
+  }
+  const body = Math.min(24, Math.max(1, w - (w > 5 ? 2 : 1)));
+  for (const c of d.candles) {
+    const mid = x(c.t) + w / 2, color = c.c >= c.o ? 'var(--up)' : 'var(--down)';
+    add('line', { x1: mid, x2: mid, y1: y(c.h), y2: y(c.l), stroke: color });
+    const top = y(Math.max(c.o, c.c)), bottom = y(Math.min(c.o, c.c));
+    add('rect', { x: mid - body / 2, y: top, width: body, height: Math.max(1, bottom - top), fill: color });
+    const vh = c.v / vmax * (V1 - V0);
+    add('rect', { x: mid - body / 2, y: V1 - vh, width: body, height: vh, fill: color });
+  }
+
+  const hair = add('line', { y1: P0, y2: V1, stroke: 'var(--ink2)', visibility: 'hidden' });
+  const byTime = new Map(d.candles.map(c => [c.t, c]));
+  svg.onpointerleave = () => { hair.setAttribute('visibility', 'hidden'); $('tip').hidden = true; };
+  svg.onpointermove = e => {
+    const px = e.clientX - svg.getBoundingClientRect().left;
+    const i = Math.min(slots - 1, Math.max(0, Math.floor((px - L) / w))), t = d.from + i * d.step, c = byTime.get(t);
+    const mid = L + (i + .5) * w;
+    hair.setAttribute('x1', mid); hair.setAttribute('x2', mid); hair.setAttribute('visibility', 'visible');
+    const tip = $('tip');
+    tip.textContent = time(t) + (c ? `\nOpen   ${c.o}\nHigh   ${c.h}\nLow    ${c.l}\nClose  ${c.c}\nVolume ${num(c.v)}\nTrades ${num(c.n)}` : '\nNo trades');
+    tip.hidden = false;
+    tip.style.left = (mid < W / 2 ? mid + 12 : mid - 12 - tip.offsetWidth) + 'px';
+  };
+
+  $('status').textContent = `Showing ${time(d.from)} to ${time(d.to)}: ${num(d.ticks_read)} trades read in ${d.read_ms} ms. ` +
+    `File: ${num(d.rows)} trades, ${time(d.first)} to ${time(d.last)}.`;
+  $('older').disabled = d.from <= d.first; $('newer').disabled = d.to > d.last;
+  const table = $('table'); table.replaceChildren();
+  const row = (cells, tag) => { const tr = table.insertRow(); for (const v of cells) tr.appendChild(document.createElement(tag)).textContent = v; };
+  row(['Time', 'Open', 'High', 'Low', 'Close', 'Volume', 'Trades'], 'th');
+  for (const c of [...d.candles].reverse()) row([time(c.t), c.o, c.h, c.l, c.c, num(c.v), num(c.n)], 'td');
+}
+
+$('older').onclick = () => { if (data) { end = data.from - 1; load(); } };
+$('newer').onclick = () => { if (data) { end = data.to + COUNT * data.step - 1; if (end >= data.last) end = null; load(); } };
+$('latest').onclick = () => { end = null; load(); };
+$('minutes').onchange = load;
+$('coin').onchange = () => { end = null; load(); };
+addEventListener('resize', () => data && draw());
+fetch('/api/coins').then(r => r.json()).then(coins => {
+  for (const c of coins) $('coin').add(new Option(c, c));
+  load();
+}).catch(e => $('error').textContent = 'Could not reach hypertrade: ' + e.message);
+</script>
+</html>

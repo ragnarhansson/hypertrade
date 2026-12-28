@@ -1,6 +1,9 @@
 # Coins to collect, named as in the Hyperliquid API. To add more, extend the
 # list, e.g. ["INIT", "BTC", "ETH"], then re-run `backfill` and restart the daemon.
-coins = ["INIT"]
+coins = [
+  "INIT", "MOVE", "BIGTIME", "PUMP", "CASHCAT", "DYM", "CHIP", "ME", "FOGO", "PURR", "STRK",
+  "SUPER", "BSV", "SOL", "DOGE", "HYPE", "ETH", "BTC", "GALA", "VIRTUAL", "SYRUP", "ZORA", "XRP",
+]
 
 # Days of history to keep complete.
 days = 60

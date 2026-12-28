@@ -1,5 +1,6 @@
 mod backfill;
 mod config;
+mod gui;
 mod live;
 mod s3;
 mod store;
@@ -30,6 +31,11 @@ enum Command {
     Run,
     /// Summarise the stored data
     Info,
+    /// Serve a candlestick page for checking the stored data, on localhost only
+    Gui {
+        #[arg(long, default_value_t = 8088)]
+        port: u16,
+    },
 }
 
 #[tokio::main]
@@ -44,13 +50,16 @@ async fn main() -> Result<()> {
     if let Command::Info = cli.command {
         return info(&cfg, &store);
     }
+    if let Command::Gui { port } = cli.command {
+        return gui::run(cfg, store, port).await;
+    }
     if let Command::Daemon = cli.command {
         return live::run(cfg, store).await;
     }
 
     let archive = s3::Archive::new(cfg.cache_dir.clone()).await;
     match cli.command {
-        Command::Info | Command::Daemon => unreachable!(),
+        Command::Info | Command::Daemon | Command::Gui { .. } => unreachable!(),
         Command::Estimate => estimate(&cfg, &store, &archive).await,
         Command::Backfill => run_backfill(&cfg, &store, &archive).await,
         Command::Run => {
